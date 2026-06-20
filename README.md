@@ -63,6 +63,7 @@ Or just check if you're behind:
 | Script | Purpose |
 |--------|---------|
 | `scripts/token_analyzer.py` | Analyze token usage across all Claude Code sessions |
+| `scripts/cc_cost_ledger.py` | Prune-proof daily ledger of Claude Code API $ spend (survives transcript pruning) |
 
 ## What's NOT Synced (personal)
 
@@ -134,6 +135,18 @@ python3 scripts/token_analyzer.py                    # All time
 SINCE_DAYS=7 python3 scripts/token_analyzer.py       # Last 7 days
 SINCE_DATE=2026-04-01 python3 scripts/token_analyzer.py  # Since a date
 ```
+
+## Cost Ledger
+
+A prune-proof, accumulating record of API spend. Where `token_analyzer.py` reports on whatever transcripts are currently on disk, the ledger ingests each request **once** into a SQLite DB keyed on `request_id` - so cost survives transcript pruning and only ever accumulates. Runs daily via cron (see `templates/cron/crontab.template`).
+
+```bash
+python3 scripts/cc_cost_ledger.py            # scan, update the DB, rewrite ledger.md
+python3 scripts/cc_cost_ledger.py --report   # print the summary without scanning
+python3 scripts/cc_cost_ledger.py --full     # force a complete rescan
+```
+
+DB + summary land in `~/dev/infra/cost-ledger/`. Edit the `PRICES` dict when a new model ships (unpriced models are flagged daily, never dropped).
 
 ## Options
 

@@ -1,5 +1,13 @@
 # Greebo Setup Changelog
 
+## v5 - 2026-06-20
+
+Cost ledger.
+
+Observability:
+- cc_cost_ledger.py: prune-proof daily API-cost ledger. Ingests each request once into a SQLite DB keyed on request_id (INSERT OR IGNORE = idempotent + survives transcript pruning); prices per-model with cache tiers + fast-mode, no >200K long-context premium. Summary at ~/dev/infra/cost-ledger/ledger.md. Sibling to token_analyzer.py, which only sees on-disk transcripts.
+- crontab.template: cost ledger daily cron line (6 AM).
+
 ## v4 - 2026-04-13
 
 Council-driven hardening + /craft skill.

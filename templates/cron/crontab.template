@@ -14,6 +14,9 @@
 # Memory lint (5 AM - structural health check)
 0 5 * * * $HOME/dev/memory/engine/lint-memories.sh >> /tmp/memory-lint.log 2>&1
 
+# API cost ledger (6 AM - prune-proof daily snapshot of Claude Code API $ spend by model/project)
+0 6 * * * python3 $HOME/.claude/scripts/cc_cost_ledger.py >> /tmp/cc-cost-ledger.log 2>&1
+
 # Morning briefing trigger (9:30 AM local) - optional, requires PA MCP
 # 30 9 * * * $HOME/dev/your-pa/cron/morning-briefing-trigger.sh >> /tmp/morning.log 2>&1
 
