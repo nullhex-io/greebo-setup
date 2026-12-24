@@ -13,9 +13,11 @@ Sibling tool: token_analyzer.py (token-volume patterns, not dollars, not
 persistent). This is the dollar source-of-truth.
 
 Pricing: list rates from platform.claude.com/docs/en/about-claude/pricing.md
-(snapshot 2026-06-19). Cache multipliers x base input: read 0.1x, 5m-write
-1.25x, 1h-write 2x. No >200K long-context premium on current models. Fast mode
-(usage.speed=="fast") reprices Opus base. Edit PRICES below when rates change or
+(snapshot 2026-12-24). Cache multipliers x base input: read 0.1x (0.05x for
+Opus/Sonnet 5.5 and 5.6, 0.025x for Fable/Mythos 5.1 and 5.2), 5m-write 1.25x, 1h-write 2x.
+Haiku 5.5 prompts over 100K input tokens, including cache tokens, use higher
+rates; other current models have no long-context premium. Fast mode
+(usage.speed=="fast") reprices Opus and Fable/Mythos 5.2 base. Edit PRICES below when rates change or
 a new model ships - unpriced models are logged loudly, never silently dropped.
 
 Usage:
@@ -34,6 +36,12 @@ LEDGER_MD = os.path.join(BASE_DIR, "ledger.md")
 
 # (input, output) USD per 1,000,000 tokens - base/standard rates.
 PRICES = {
+    "claude-opus-5-6": (4, 20), "claude-sonnet-5-6": (2, 10),
+    "claude-fable-5-2": (8, 40), "claude-mythos-5-2": (8, 40),
+    "claude-opus-5-5": (4, 20), "claude-opus-5": (5, 25),
+    "claude-sonnet-5-5": (2, 10), "claude-sonnet-5": (2, 10),
+    "claude-haiku-5-5": (0.10, 0.50),
+    "claude-fable-5-1": (10, 50), "claude-mythos-5-1": (10, 50),
     "claude-fable-5": (10, 50), "claude-mythos-5": (10, 50), "claude-mythos-preview": (10, 50),
     "claude-opus-4-8": (5, 25), "claude-opus-4-7": (5, 25), "claude-opus-4-6": (5, 25), "claude-opus-4-5": (5, 25),
     "claude-opus-4-1": (15, 75), "claude-opus-4-0": (15, 75),
@@ -41,7 +49,15 @@ PRICES = {
     "claude-haiku-4-5": (1, 5), "claude-haiku-3-5": (0.8, 4),
 }
 # Fast mode (usage.speed=="fast") base rates; cache multipliers stack on these.
-FAST = {"claude-opus-4-8": (10, 50), "claude-opus-4-7": (30, 150), "claude-opus-4-6": (30, 150)}
+FAST = {"claude-fable-5-2": (16, 80), "claude-mythos-5-2": (16, 80),
+        "claude-opus-5-6": (8, 40), "claude-opus-5-5": (8, 40), "claude-opus-5": (10, 50),
+        "claude-opus-4-8": (10, 50), "claude-opus-4-7": (30, 150), "claude-opus-4-6": (30, 150)}
+CACHE_READ_MULTIPLIERS = {
+    "claude-opus-5-6": 0.05, "claude-sonnet-5-6": 0.05,
+    "claude-fable-5-2": 0.025, "claude-mythos-5-2": 0.025,
+    "claude-opus-5-5": 0.05, "claude-sonnet-5-5": 0.05,
+    "claude-fable-5-1": 0.025, "claude-mythos-5-1": 0.025,
+}
 
 # Re-ingest files modified within this window of the last successful scan, so an
 # appended-to session is always re-read. Pruning never loses data (rows persist),
@@ -75,8 +91,10 @@ def project_of(cwd):
 
 def cost_of(model, speed, it, ot, cr, cc1h, cc5m, ccrem):
     rates = FAST[model] if (speed == "fast" and model in FAST) else PRICES[model]
+    if model == "claude-haiku-5-5" and it + cr + cc1h + cc5m + ccrem > 100_000:
+        rates = (0.50, 2.50)
     bi, bo = rates[0] / 1e6, rates[1] / 1e6
-    return it * bi + ot * bo + cr * bi * 0.1 + cc1h * bi * 2.0 + (cc5m + ccrem) * bi * 1.25
+    return it * bi + ot * bo + cr * bi * CACHE_READ_MULTIPLIERS.get(model, 0.1) + cc1h * bi * 2.0 + (cc5m + ccrem) * bi * 1.25
 
 
 def connect():
@@ -113,7 +131,8 @@ def scan(db, full=False):
     last_scan = float(meta_get(db, "last_scan_epoch", 0) or 0)
     cutoff = 0 if (full or not last_scan) else (last_scan - INCREMENTAL_BUFFER_S)
 
-    files = glob.glob(os.path.join(PROJECTS, "*", "*.jsonl"))
+    # Sub-agents log below their session: <project>/<session>/subagents/**/*.jsonl
+    files = glob.glob(os.path.join(PROJECTS, "**", "*.jsonl"), recursive=True)
     rows, unpriced = [], defaultdict(int)
     files_scanned = 0
     for fp in files:
@@ -123,7 +142,7 @@ def scan(db, full=False):
         except OSError:
             continue
         files_scanned += 1
-        slug = os.path.basename(os.path.dirname(fp))
+        slug = os.path.relpath(fp, PROJECTS).split(os.sep)[0]
         try:
             with open(fp, errors="replace") as fh:
                 for line in fh:
@@ -234,6 +253,7 @@ def write_ledger(db):
             L.append(f"| {day} | {label} | {fmt(c)} | {note or ''} |")
 
     unp = db.execute("SELECT model,n,last_seen FROM unpriced ORDER BY n DESC").fetchall()
+    unp = [row for row in unp if row[0].startswith("claude") and row[0] not in PRICES]
     if unp:
         L.append("\n## Unpriced models seen (add to PRICES in cc_cost_ledger.py!)\n")
         for mdl, n, ls in unp:
